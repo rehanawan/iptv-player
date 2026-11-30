@@ -17,8 +17,10 @@ android {
         applicationId = "com.rehan.iptvtv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // CI passes these for tagged releases (-PappVersionName=1.2 -PappVersionCode=<run number>);
+        // local builds fall back to 1.0 / 1.
+        versionCode = providers.gradleProperty("appVersionCode").map { it.toInt() }.getOrElse(1)
+        versionName = providers.gradleProperty("appVersionName").getOrElse("1.0")
     }
 
     buildTypes {
