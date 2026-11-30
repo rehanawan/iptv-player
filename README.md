@@ -2,10 +2,6 @@
 
 A Kotlin Android TV app for Xtream Codes IPTV subscriptions. It uses Jetpack Compose for TV and Media3 ExoPlayer, and is tuned for low-power TVs such as TCL Google TV.
 
-![Favorites tab](docs/screenshots/favorites.jpg)
-
-![Live TV with categories, channel list and now/next panel](docs/screenshots/live.jpg)
-
 ## Features
 - **Login:** enter the server URL, username and password once.
   - The app opens straight to your channels on later launches and checks the account quietly in the background.
@@ -21,8 +17,6 @@ A Kotlin Android TV app for Xtream Codes IPTV subscriptions. It uses Jetpack Com
 - **Settings:** account status, expiry and connections, live stream format (MPEG-TS or HLS), reload, and log out.
 - **Back on the home screen** asks before closing the app.
 - Reconnects automatically when a stream drops, with up to 5 retries. Live streams close when the app goes to the background, which frees your connection.
-
-![Exit confirmation](docs/screenshots/exit.jpg)
 
 ## Build the APK
 
@@ -85,5 +79,5 @@ The app then appears on the TV home screen as **IPTV Player**.
 ## Notes
 - The password is stored in app-private storage (DataStore) on the TV. It is not encrypted.
 - Release builds are signed with the debug key so you can install them straight away. Create your own keystore before giving the app to anyone else.
-- The app is only a player. It contains no channels or playlists. The screenshots show a provider's channel names and logos.
+- The app is only a player. It contains no channels or playlists.
 - Fonts: [Barlow](https://github.com/jpt/barlow), SIL Open Font License.
