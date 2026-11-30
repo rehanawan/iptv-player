@@ -16,6 +16,11 @@ jobs:
           java-version: "21"
 
       - uses: android-actions/setup-android@v3
+        with:
+          # The action's default list includes the legacy "tools" package, which newer
+          # cmdline-tools no longer provide (sdkmanager exits 1). Gradle fetches the
+          # platform and build-tools it needs itself once licenses are accepted.
+          packages: platform-tools
 
       - name: Build release APK
         run: |
