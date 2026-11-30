@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Build with JDK 21 regardless of which Java runs Gradle (also sets Kotlin's jvmTarget to 21).
+kotlin {
+    jvmToolchain(21)
+}
+
 android {
     namespace = "com.rehan.iptvtv"
     compileSdk = 35
@@ -26,11 +31,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
     buildFeatures {
         compose = true
