@@ -16,7 +16,7 @@ A Kotlin Android TV app for Xtream Codes IPTV subscriptions. It uses Jetpack Com
 - **Search** on Live TV, Movies and Series: press OK on the search box to type, and Back when you're done.
 - **Settings:** account status, expiry and connections, live stream format (MPEG-TS or HLS), reload, and log out.
 - **Back on the home screen** asks before closing the app.
-- Reconnects automatically when a stream drops, with up to 5 retries. Live streams close when the app goes to the background, which frees your connection.
+- Reconnects automatically when a stream drops. Live channels keep trying, and a channel that freezes for 12 seconds is reopened; movies and episodes retry 5 times. Live streams close when the app goes to the background, which frees your connection.
 
 ## Build the APK
 

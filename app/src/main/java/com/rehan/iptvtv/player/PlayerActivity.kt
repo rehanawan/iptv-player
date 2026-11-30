@@ -27,7 +27,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -57,7 +59,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Movies/episodes give up after this many failed reconnects. Live channels keep trying. */
 private const val MAX_RETRIES = 5
+
+/** Longest wait between live reconnect attempts. */
+private const val MAX_LIVE_RETRY_DELAY_MS = 10_000L
+
+/** A live stream whose position hasn't moved for this long is treated as dead and reopened. */
+private const val LIVE_STALL_MS = 12_000L
 
 /** How long the remote must rest on a channel before its stream is opened. */
 private const val ZAP_SETTLE_MS = 400L
@@ -95,7 +104,10 @@ class PlayerActivity : ComponentActivity() {
                     status.value = null
                     retries = 0
                 }
-                Player.STATE_ENDED -> if (!isLive && index.intValue < items.lastIndex) step(1)
+                // A live channel never really ends: the provider closed the connection. Reconnect.
+                Player.STATE_ENDED ->
+                    if (isLive) scheduleRetry(null)
+                    else if (index.intValue < items.lastIndex) step(1)
                 else -> Unit
             }
         }
@@ -107,18 +119,70 @@ class PlayerActivity : ComponentActivity() {
                 p.prepare()
                 return
             }
-            if (retries < MAX_RETRIES) {
-                retries++
-                status.value = "Connection lost – retrying ($retries/$MAX_RETRIES)…"
-                showInfo.value = true
-                retryJob?.cancel()
-                retryJob = lifecycleScope.launch {
-                    delay(2000L * retries)
-                    exo?.prepare()
-                }
-            } else {
-                status.value = "Can't play this stream (${error.errorCodeName})"
-                showInfo.value = true
+            scheduleRetry(error)
+        }
+    }
+
+    /**
+     * Reconnects after an error or a dropped stream. Live channels retry indefinitely (backing off
+     * to [MAX_LIVE_RETRY_DELAY_MS]) and reopen the stream from scratch, as switching channel and
+     * back would. Movies/episodes resume at their position and give up after [MAX_RETRIES].
+     */
+    private fun scheduleRetry(error: PlaybackException?) {
+        if (retryJob?.isActive == true) return
+        if (!isLive && retries >= MAX_RETRIES) {
+            status.value = "Can't play this stream (${error?.errorCodeName ?: "ended"})"
+            showInfo.value = true
+            return
+        }
+        retries++
+        status.value = if (isLive) "Signal lost – reconnecting…" else "Connection lost – retrying ($retries/$MAX_RETRIES)…"
+        showInfo.value = true
+        val wait = if (isLive) (1_000L * retries).coerceAtMost(MAX_LIVE_RETRY_DELAY_MS) else 2_000L * retries
+        retryJob = lifecycleScope.launch {
+            delay(wait)
+            if (isLive) reopenLive() else exo?.prepare()
+        }
+    }
+
+    /** Opens the current live channel again on a fresh connection. */
+    private fun reopenLive() {
+        val p = exo ?: return
+        p.stop()
+        p.setMediaItem(mediaItem(current))
+        p.prepare()
+        p.play()
+    }
+
+    private fun mediaItem(item: PlayItem): MediaItem {
+        val builder = MediaItem.Builder().setUri(item.url)
+        if (item.url.endsWith(".m3u8", ignoreCase = true)) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        return builder.build()
+    }
+
+    /**
+     * Some providers stop sending data without closing the connection, so the player buffers
+     * forever without an error. While the activity is visible, reopen a live stream whose
+     * position hasn't advanced for [LIVE_STALL_MS].
+     */
+    private suspend fun watchForStalls() {
+        var lastPos = -1L
+        var stuckSince = 0L
+        while (true) {
+            delay(2_000)
+            val p = exo ?: continue
+            val active = isLive && p.playWhenReady && zapJob?.isActive != true && retryJob?.isActive != true &&
+                (p.playbackState == Player.STATE_BUFFERING || p.playbackState == Player.STATE_READY)
+            val pos = p.currentPosition
+            val now = System.currentTimeMillis()
+            if (!active || pos != lastPos) {
+                lastPos = pos
+                stuckSince = now
+                continue
+            }
+            if (now - stuckSince >= LIVE_STALL_MS) {
+                stuckSince = now
+                scheduleRetry(null)
             }
         }
     }
@@ -160,6 +224,7 @@ class PlayerActivity : ComponentActivity() {
 
         setContent { IptvTheme { PlayerScreen() } }
         playCurrent()
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { watchForStalls() } }
     }
 
     private fun playCurrent() {
@@ -169,10 +234,8 @@ class PlayerActivity : ComponentActivity() {
         retries = 0
         retryJob?.cancel()
         status.value = null
-        val builder = MediaItem.Builder().setUri(item.url)
-        if (item.url.endsWith(".m3u8", ignoreCase = true)) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
         exo?.run {
-            setMediaItem(builder.build())
+            setMediaItem(mediaItem(item))
             prepare()
             play()
         }
