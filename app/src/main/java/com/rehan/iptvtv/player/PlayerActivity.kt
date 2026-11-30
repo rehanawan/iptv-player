@@ -34,6 +34,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -57,6 +59,9 @@ import java.util.Locale
 
 private const val MAX_RETRIES = 5
 
+/** How long the remote must rest on a channel before its stream is opened. */
+private const val ZAP_SETTLE_MS = 400L
+
 /**
  * Full-screen player.
  * Live TV: ▲/▼ or CH+/CH− zap channels, OK shows/hides the info bar.
@@ -77,6 +82,7 @@ class PlayerActivity : ComponentActivity() {
     private var hideJob: Job? = null
     private var epgJob: Job? = null
     private var retryJob: Job? = null
+    private var zapJob: Job? = null
 
     private val items: List<PlayItem> get() = PlaybackQueue.items
     private val current: PlayItem get() = items[index.intValue]
@@ -134,7 +140,17 @@ class PlayerActivity : ComponentActivity() {
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
 
-        exo = ExoPlayer.Builder(this)
+        // Start as soon as ~1 s is buffered (default 2.5 s) so channels come up faster, and keep the
+        // buffer modest (15–30 s instead of 50 s) to spare memory on TV hardware.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 30_000, 1_000, 2_500)
+            .build()
+        // If the preferred hardware decoder can't initialise a stream (seen on some MediaTek TV chips),
+        // try the next available decoder instead of failing.
+        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+
+        exo = ExoPlayer.Builder(this, renderers)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http, extractors))
             .build()
             .apply {
@@ -147,6 +163,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun playCurrent() {
+        zapJob?.cancel()
         val item = current
         PlaybackQueue.index = index.intValue
         retries = 0
@@ -166,7 +183,24 @@ class PlayerActivity : ComponentActivity() {
     private fun step(delta: Int) {
         if (items.size < 2) return
         index.intValue = (index.intValue + delta).mod(items.size)
-        playCurrent()
+        if (!isLive) {
+            playCurrent()
+            return
+        }
+        // Live zapping: show the new channel's info at once, but only open its stream once the
+        // remote settles. Holding ▲/▼ would otherwise open a connection per channel, which trips
+        // providers' connection limits (single-connection accounts get errors such as HTTP 503).
+        // Stopping right away also frees the current connection for the next channel.
+        exo?.stop()
+        retryJob?.cancel()
+        status.value = null
+        epg.value = emptyList()
+        flashInfo()
+        zapJob?.cancel()
+        zapJob = lifecycleScope.launch {
+            delay(ZAP_SETTLE_MS)
+            playCurrent()
+        }
     }
 
     private fun flashInfo() {
@@ -225,7 +259,11 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        exo?.pause()
+        zapJob?.cancel()
+        retryJob?.cancel()
+        // Live: close the stream so the provider connection is released while the app is in the
+        // background (onRestart reopens it). Movies/episodes: pause, keeping the position.
+        if (isLive) exo?.stop() else exo?.pause()
     }
 
     override fun onRestart() {
@@ -236,7 +274,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        hideJob?.cancel(); epgJob?.cancel(); retryJob?.cancel()
+        hideJob?.cancel(); epgJob?.cancel(); retryJob?.cancel(); zapJob?.cancel()
         exo?.release()
         exo = null
         playerView = null

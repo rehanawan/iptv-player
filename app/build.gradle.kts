@@ -23,7 +23,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8: removes unused code and optimizes Compose, which makes a big difference on TV chips.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Signed with the debug key so the release APK can be sideloaded straight away.
             // Create your own keystore before distributing it to anyone else.
             signingConfig = signingConfigs.getByName("debug")
@@ -66,4 +69,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    // Applies the baseline profiles shipped with Compose/Media3 at install time (faster first launch & scrolling).
+    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
 }
